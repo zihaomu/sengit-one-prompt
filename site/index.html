@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#101115">
+<title>SENGIT — Jakarta Rush • One prompt, two W7900Ds</title>
+<meta name="description" content="Play an original 3D street racer made from one Chinese brief with DeepSeek V4.1 Flash on two Radeon PRO W7900Ds. Explore the exact prompt, hardware, TP2 patch and measured context.">
+<meta property="og:title" content="SENGIT — One prompt, two W7900Ds">
+<meta property="og:description" content="Race through Jakarta. See how a local DeepSeek model built this Three.js game with a 1M context window.">
+<meta property="og:image" content="https://zihaomu.github.io/sengit-one-prompt/media/cover.jpg">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="mark.svg">
+<link rel="preload" href="media/cover.jpg" as="image">
+<link rel="stylesheet" href="road.css">
+<script src="road.js" defer></script>
+</head>
+<body>
+<svg class="icons" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"><defs>
+<symbol viewBox="0 0 24 24" id="arrow"><path d="M3 12h17m-7-7 7 7-7 7" stroke="currentColor" stroke-width="2" fill="none"/></symbol>
+<symbol viewBox="0 0 24 24" id="play"><path d="M7 4 20 12 7 20Z"/></symbol>
+<symbol viewBox="0 0 24 24" id="code"><path d="M8 5 1 12 8 19M16 5 23 12 16 19M14 3l-4 18" stroke="currentColor" fill="none" stroke-width="2"/></symbol>
+</defs></svg>
+<header class="bar"><div class="wrap top">
+<a href="#home" class="brand"><img src="mark.svg" alt="" width="34" height="34">SENGIT</a>
+<nav><a href="#race" data-en="Game">游戏实录</a><a href="#machine" data-en="Hardware">硬件配置</a><a href="#run" data-en="Context">上下文</a><a href="#prompt" data-en="Prompt">提示词</a></nav>
+<div class="tools"><button id="lang" type="button" aria-label="Change language">EN</button><a class="repo" href="https://github.com/zihaomu/sengit-one-prompt"><svg><use href="#code"/></svg>GitHub ↗</a></div>
+</div></header>
+<main id="home">
+<section class="hero"><div class="photo"></div><div class="wrap start">
+<div class="intro"><div class="eyebrow"><i></i> DEEPSEEK V4.1 FLASH <b>/</b> 1214</div>
+<h1>SENGIT</h1><div class="subtitle">JAKARTA RUSH</div>
+<p data-en="One prompt. Two Radeon PRO W7900Ds. A 3D street racer built by a local model.">一条提示词，两张 Radeon PRO W7900D。让本地模型写出一款 3D 街头赛车游戏。</p>
+<div class="actions"><a class="btn" href="play/"><span data-en="Start racing">直接开跑</span><svg><use href="#arrow"/></svg></a>
+<a class="watch" href="#race"><svg><use href="#play"/></svg><span data-en="Watch 28s">看 28 秒实录</span></a></div>
+</div>
+<div class="track"><svg viewBox="-365 -310 775 580" aria-hidden="true">__TRACK__</svg>
+<div><strong>JAKARTA SELATAN</strong><small>1.98 KM &nbsp; / &nbsp; 02 LAPS</small></div></div>
+</div></section>
+<div class="strip"><div class="wrap metrics">
+<div><small data-en="LOCAL INFERENCE">本地推理</small><strong>2 × 48 <em>GB</em></strong></div>
+<div><small data-en="CONTEXT WINDOW">上下文窗口</small><strong>1,048,576 <em>tok</em></strong></div>
+<div><small data-en="PEAK REQUEST INPUT">最大单次输入</small><strong>589,903 <em>tok</em></strong></div>
+<div><small data-en="MAIN AGENT DECODE">主代理解码速度</small><strong>51.64 <em>tok/s</em></strong></div>
+</div></div>
+
+<section id="race" class="wrap block game">
+<div class="lead"><div class="tag">01 &nbsp; / &nbsp; ON TRACK</div>
+<h2 data-en="Rush hour in Jakarta">雅加达，晚高峰</h2>
+<p data-en="Thread through minibuses and motorcycles, catch five rivals and finish two laps before your car gives out. The game runs in your browser using WebGL.">在小巴与摩托车之间找空隙，追上五名对手，撑过两圈。浏览器支持 WebGL 就能玩。</p>
+<div class="controls"><div><kbd>W</kbd><kbd>S</kbd><span data-en="Throttle / brake">油门 / 刹车</span></div><div><kbd>A</kbd><kbd>D</kbd><span data-en="Steer">方向</span></div><div><kbd>Shift</kbd><span data-en="Nitro">氮气</span></div><div><kbd>Space</kbd><span data-en="Drift">漂移</span></div></div>
+<a class="link" href="play/"><span data-en="Play in browser">浏览器试玩</span> ↗</a>
+</div>
+<figure><video controls playsinline muted preload="none" poster="media/nitro.jpg" aria-label="SENGIT gameplay, 28 seconds, silent"><source src="media/sengit.mp4" type="video/mp4"></video><figcaption><span data-en="Gameplay · Keyboard inputs and an autopilot finish · Silent">游戏实录 · 键盘操控与自动驾驶完赛剪辑 · 无声</span><a href="media/sengit.mp4">MP4 ↗</a></figcaption></figure>
+</section>
+
+<section id="machine" class="slab"><div class="wrap block">
+<div class="tag">02 &nbsp; / &nbsp; HARDWARE</div>
+<h2 data-en="Where the weights fit">权重都放在哪？</h2>
+<p class="wide" data-en="Project Maya splits the model across two GPUs. Hot experts stay in VRAM, others are staged from host RAM. The SSD holds the EXL3 shards and Engram tables.">Project Maya 用两张显卡做张量并行。常用专家留在显存里，其余专家从主存调入。SSD 存放 EXL3 权重和 Engram 表。</p>
+<div class="hardware">
+<div><small>01 &nbsp; GPU / TP2</small><h3>2 × W7900D</h3><p data-en="48 GB per card. About 46.7 GiB in use on each when sampled after the run.">每卡 48 GB。运行结束、服务仍加载时，两卡各占约 46.7 GiB。</p></div>
+<div><small>02 &nbsp; CPU / RAM</small><h3>512 <em>GiB</em></h3><p data-en="Dual EPYC 9334. The engine used 16 CPU threads and about 131 GiB resident memory.">双路 EPYC 9334，推理引擎使用 16 个 CPU 线程，常驻内存约 131 GiB。</p></div>
+<div><small>03 &nbsp; NVMe SSD</small><h3>350.8 <em>GiB</em></h3><p data-en="Measured model directory with hard links counted once. Allow 450 GiB of free space for staging and builds.">模型目录按硬链接去重。建议在同一块盘上留出 450 GiB 可用空间，包含打包和构建余量。</p></div>
+</div>
+<a class="link" href="https://github.com/zihaomu/sengit-one-prompt/tree/main/experiment/maya"><span data-en="Build guide, weights and TP2 patch">双卡复现指南、权重清单与 TP2 补丁</span> ↗</a>
+</div></section>
+
+<section class="wrap block" id="run">
+<div class="tag">03 &nbsp; / &nbsp; 256K → 1M</div>
+<h2 data-en="When did 256K run out?">什么时候用到了 1M？</h2>
+<p class="wide" data-en="The server switched to 1M at reply 35. Input first exceeded the old limit at reply 74, reaching 589,903 tokens on the final reply. Explore all 212 main-agent inputs.">主会话从第 35 条回复起使用 1M 窗口，第 74 条的输入首次突破 256K，最后一条达到 589,903 token。拖动图表查看每一次输入。</p>
+<div class="chartHead"><span><span data-en="Reply">回复</span> <b id="idx">212</b> / 212</span><span><strong id="tokens">589,903</strong> tok</span></div>
+<div class="plot"><div class="gridline one">1M</div><div class="gridline half">512K</div><div class="gridline quarter">256K</div>
+<svg viewBox="0 0 1000 260" preserveAspectRatio="none" aria-hidden="true"><defs><linearGradient id="area" x1="0" x2="0" y1="0" y2="1"><stop stop-color="#ff642f" stop-opacity=".48"/><stop offset="1" stop-color="#ff642f" stop-opacity=".04"/></linearGradient></defs>
+<path id="fill" fill="url(#area)"/><path id="trace" stroke="#ff7139" fill="none" stroke-width="3" vector-effect="non-scaling-stroke"/>
+<path id="limit" fill="none" stroke="#64dede" stroke-width="2" stroke-dasharray="5 6" vector-effect="non-scaling-stroke"/></svg>
+<div id="cursor"><i></i></div>
+<input type="range" id="sample" min="1" max="212" value="212" aria-label="Input tokens by main-agent reply">
+</div>
+<div class="caption"><span><b>━</b> <span data-en="Input tokens">单次输入</span> &nbsp; <em>┄</em> <span data-en="Window">窗口上限</span></span><a href="run.json">JSON ↗</a></div>
+<p class="wide" data-en="Across 212 main replies and 34 worker replies, DSH recorded 72.95M tokens including repeated cache reads. The main decode rate divides 473,184 output tokens by 9,163.041 seconds of decoding.">主代理 212 条回复与子代理 34 条回复累计 72.95M token，含重复读取的缓存。主代理解码速度按 473,184 个输出 token 除以 9,163.041 秒解码时间计算。</p>
+</section>
+
+<section id="prompt" class="slab"><div class="wrap block brief"><div class="lead"><div class="tag">04 &nbsp; / &nbsp; THE BRIEF</div>
+<h2 data-en="One design brief">唯一一条游戏需求</h2>
+<p data-en="The first message was a greeting. After this Chinese brief, the only human messages were three “resume” commands and one “continue”. DeepSeek Harness planned, edited, tested and repaired the game, including one subagent.">打过招呼后，我提交了这条需求。之后只发了三次 resume 和一次 continue。DeepSeek Harness 调用工具、委派一个子代理，并在开发中多次测试和修复。</p>
+<button class="btn" type="button" id="copy"><span data-en="Copy prompt">复制原文</span><svg><use href="#code"/></svg></button>
+<a class="link" href="prompt.zh.txt">TXT ↗</a>
+</div><pre id="original" lang="zh-CN" tabindex="0">__PROMPT__</pre></div></section>
+</main>
+<footer class="wrap"><strong>SENGIT / JAKARTA RUSH</strong><a href="https://github.com/zihaomu/sengit-one-prompt/blob/main/game/CREDITS.md" data-en="Credits & licenses">素材与许可</a><a href="https://github.com/zihaomu/sengit-one-prompt">zihaomu / GitHub ↗</a></footer>
+</body></html>

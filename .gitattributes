@@ -1,4 +1,4 @@
-experiment/maya/*.patch -text
+experiment/maya/*.patch -text whitespace=-blank-at-eol
 *.woff2 -text
 *.glb -text
 *.hdr -text

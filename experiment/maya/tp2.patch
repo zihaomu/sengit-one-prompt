@@ -1,0 +1,700 @@
+--- a/src/ds4/ds4_model.cu
++++ b/src/ds4/ds4_model.cu
+@@ -704,6 +704,11 @@
+ 
+ // ------------------------------------------------------------------ devices, layers
+ struct Dev {
++    // Ping-pong prompt buffers are read only by st. The prefetch waits for the
++    // previous reader, and the consumer waits for a matching or skipped transfer.
++    cudaStream_t jayCopy = nullptr;
++    cudaEvent_t jayReady = nullptr, jayFree = nullptr;
++    int jayPending = -1;
+     int id = 0;
+     cudaStream_t st = nullptr;
+     cudaEvent_t ev = nullptr;
+@@ -968,7 +973,20 @@
+ // before its last row (feed_mark)
+ constexpr int kSnapN = 8;
+ 
++// Per-layer, per-rank cache. The authoritative addresses remain immutable for prefill.
++struct JayCache {
++    struct Job { unsigned long long from, to; int vectors; };
++    int cls[384], lo[16], hi[16], vectors[16];
++    unsigned long long dst[384];
++    int loc[384], owner[384];
++    unsigned when[384], tick;
++    int count;
++    Job jobs[kWin*kPicks];
++    unsigned long long fills, reads, bytes;
++};
++
+ struct Layer {
++    JayCache* jayCache = nullptr;
+     int il = 0, dev = 0, ratio = 0;
+     // its group (tensor parallel: nm members, each a copy of the device state in mates, member mi's share of the
+     // heads, of wo_a's groups, of wo_b's rows and of the FFNs: gate / up columns, down rows; its part of an expert
+@@ -1025,7 +1043,15 @@
+     size_t cblob[x3::kMaxClasses] = {};
+     size_t cpiece_src[x3::kMaxClasses][3][3] = {}, cpiece_bytes[x3::kMaxClasses][3][3] = {};
+     std::vector<uint8_t*> maddr;
++    // jayleaton: retain full on-disk layouts, plus per-rank matrix offsets and storage.
+     unsigned long long* d_maddr = nullptr;
++    x3::ExpertLayout jlay[x3::kMaxClasses];
++    size_t jbytes[x3::kMaxClasses] = {};
++    x3::MixedLayouts jprompt;
++    std::vector<uint8_t> jcold;
++    uint8_t *jhost = nullptr, *jstage = nullptr;
++    unsigned long long* jtable = nullptr;
++    size_t jhost_bytes = 0, jtotal = 0, jbudget = 0;
+     x3::MixedLayouts mix;
+     int n_vram = 0;
+     uint8_t* vram_base = nullptr;
+@@ -1234,6 +1260,90 @@
+ 
+ // ------------------------------------------------------------------ the model
+ namespace {
++// One wave32 per layout. All requests from this window are pinned before LRU eviction.
++// No host decisions or stream synchronizations between the router and the expert GEMVs.
++__global__ void jay_cache_plan(JayCache* c, const int* idx, unsigned long long* plan,
++                               int T, int picks, int classes) {
++    __shared__ int first[384], loc[384], owners[384];
++    __shared__ unsigned stamp[384];
++    __shared__ int nj;
++    __shared__ unsigned tick;
++    const int tid=threadIdx.x, w=tid/32, lane=tid%32;
++    if (tid<384) {
++        first[tid]=256;
++        loc[tid]=c->loc[tid];
++        owners[tid]=c->owner[tid];
++        stamp[tid]=c->when[tid];
++    }
++    if (tid==0) { nj=0; tick=++c->tick; }
++    __syncthreads();
++    const int n=T*kPicks;
++    const bool active=tid<n && tid%kPicks<picks && plan[tid]!=0;
++    const int e=active?idx[tid]:0;
++    if (active) atomicMin(first+e,tid);
++    __syncthreads();
++    if (active && first[e]==tid && loc[e]>=0) stamp[loc[e]]=tick;
++    __syncthreads();
++    if (w<classes && c->hi[w]>c->lo[w]) {
++        const int low=c->lo[w], high=c->hi[w];
++        for (int base=0; base<n; base+=32) { const int i=base+lane;
++            const bool valid=i<n && i%kPicks<picks && plan[i]!=0;
++            const int id=valid?idx[i]:0;
++            unsigned mask=(unsigned)__ballot(valid && first[id]==i && c->cls[id]==w && loc[id]<0);
++            while (mask) {
++                const int lead=__ffs(mask)-1;
++                mask&=mask-1;
++                const int k=__shfl(id,lead,32);
++                const int pos=(i-lane)+lead;
++                unsigned best=0;
++                for (int s=low+lane; s<high; s+=32) {
++                    const unsigned age=tick-stamp[s];
++                    if (age) {
++                        const unsigned score=((age<4000000u?age:4000000u)<<9)|(s+1);
++                        if (score>best) best=score;
++                    }
++                }
++                for (int v=16; v; v>>=1) {
++                    unsigned other=__shfl_xor(best,v,32); if (other>best) best=other;
++                }
++                if (!best) break; // entire class pinned: leave remaining misses mapped
++                const int victim=int(best&511u)-1;
++                if (lane==0) {
++                    const int old=owners[victim];
++                    if (old>=0) loc[old]=-1;
++                    loc[k]=victim;
++                    owners[victim]=k;
++                    stamp[victim]=tick;
++                    const int j=atomicAdd(&nj,1);
++                    c->jobs[j]={plan[pos],c->dst[victim],c->vectors[w]};
++                }
++                __builtin_amdgcn_wave_barrier();
++            }
++        }
++    }
++    __syncthreads();
++    if (active && loc[e]>=0) plan[tid]=c->dst[loc[e]];
++    if (tid<384) { c->loc[tid]=loc[tid]; c->owner[tid]=owners[tid]; c->when[tid]=stamp[tid]; }
++    if (!tid) { c->count=nj; c->fills+=nj; c->reads+=T*picks; }
++}
++__global__ void jay_cache_fetch(JayCache* c) {
++    const int lane=threadIdx.x;
++    const int b=blockIdx.x, blocks=gridDim.x;
++    const int step=blocks*blockDim.x;
++    for(int j=0;j<c->count;++j) {
++        const auto job=c->jobs[j];
++        const uint4* __restrict__ p=(const uint4*)job.from;
++        uint4* __restrict__ q=(uint4*)job.to;
++        int i=b*blockDim.x+lane;
++        for(;i+3*step<job.vectors;i+=4*step) {
++            const uint4 v0=p[i],v1=p[i+step],v2=p[i+2*step],v3=p[i+3*step];
++            q[i]=v0;q[i+step]=v1;q[i+2*step]=v2;q[i+3*step]=v3;
++        }
++        for(;i<job.vectors;i+=step)q[i]=p[i];
++        if(b==0 && lane==0)c->bytes+=(unsigned long long)job.vectors*16;
++    }
++}
++
+ struct BcPack64 {
+     int v[64];
+ };
+@@ -2870,6 +2980,12 @@
+         if (rc_th.joinable()) rc_th.join();
+         for (Dev& d : devs) {
+             cudaSetDevice(d.id);
++            if (d.jayCopy) {
++                cudaStreamSynchronize(d.jayCopy);
++                cudaStreamDestroy(d.jayCopy);
++            }
++            if (d.jayReady) cudaEventDestroy(d.jayReady);
++            if (d.jayFree) cudaEventDestroy(d.jayFree);
+             for (void* p : d.allocs) cudaFree(p);
+             if (d.st) cudaStreamDestroy(d.st);
+             if (d.ev) cudaEventDestroy(d.ev);
+@@ -2995,7 +3111,7 @@
+     }
+     // VRAM slot s of layer l, member x's part of it: u bytes a slot in its own allocation, the tail's xstep apart
+     static uint8_t* sat(const Layer& l, const Layer& x, int s, size_t u) {
+-        if (!l.maddr.empty()) return l.maddr[(size_t) s];   // (a mixed layer: slot s = expert s, in its class's arena)
++        if (!x.maddr.empty()) return x.maddr[(size_t) s];   // (a mixed layer: slot s = expert s, in its class's arena)
+         return s < l.n_main ? x.vram_base + (size_t) s * u : x.xbase + (size_t) (s - l.n_main) * x.xstep;
+     }
+     // the members of a group of nm that take heads: the most the heads and the wo_a groups split among evenly (64
+@@ -3938,6 +4054,11 @@
+             }
+             l.cls[(size_t) e] = (uint8_t) c;
+         }
++        if (!l.mtp && sigs.size()==1 && std::getenv("JAY1214_CONTROL_1017")) {
++            const Sig same = sigs.front();
++            sigs.push_back(same);
++            l.cls.back() = 1;
++        }
+         l.n_cls = (int) sigs.size();
+         if (l.n_cls == 1)   // (one layout: the CPU lane reads every expert's pieces where expert 0's lie, in one file)
+             for (int e = 0; e < l.n_exp; ++e)
+@@ -3975,7 +4096,7 @@
+             if (l.n_cls > 1 && !x3::mixed_supported(lay)) {
+                 err = P + ": a mixed-precision layer's experts at K " + std::to_string(sg.k2[0] / 2.0) + " / " +
+                       std::to_string(sg.k2[1] / 2.0) + " / " + std::to_string(sg.k2[2] / 2.0) +
+-                      " - its kernels take K 1, 2, 3 or 4";
++                      " - requires mul1 K 1..4 in half steps or K 5";
+                 return false;
+             }
+         }
+@@ -4023,7 +4144,7 @@
+     }
+     // bytes of VRAM slot s of l, member x's part (a mixed layer: its expert's class's blob)
+     static size_t slot_bytes(const Layer& l, const Layer& x, int s) {
+-        return l.n_cls > 1 ? l.cblob[l.cls[(size_t) s]] : unit(x);
++        return l.n_cls > 1 ? x.jbytes[l.cls[(size_t) s]] : unit(x);
+     }
+ 
+     // the region of expert e -> its CPU-lane part X (columns [X n / NH, (X + 1) n / NH) of each matrix)
+@@ -7797,6 +7918,24 @@
+     bool run_set(Dev& d, Chunk& c, const Layer& l, const uint8_t* wbase, int wb0, size_t stride, const int* d_bounds,
+                  const int* b, int i0, int i1, int T, std::string& err) {
+         const int D = g.dim, FF = l.ffn;
++        const bool staged = l.n_cls>1 && l.jstage && T>=512 && wbase==l.vram_base;
++        if (staged && l.jhost_bytes) {
++            if (d.jayPending>=0) CK(cudaStreamWaitEvent(d.st,d.jayReady,0));
++            if (d.jayPending!=l.il)
++                CK(cudaMemcpyAsync(l.jstage,l.jhost,l.jhost_bytes,cudaMemcpyHostToDevice,d.st));
++            d.jayPending=-1;
++            if (d.jayCopy && l.il+1<g.nl) {
++                const auto& next=L[(size_t)(l.il+1)];
++                const auto& peer=member(next,next.dev==l.dev?0:1);
++                if (peer.dev==l.dev && peer.jstage && peer.jstage!=l.jstage && peer.jhost_bytes) {
++                    CK(cudaEventRecord(d.jayFree,d.st));
++                    CK(cudaStreamWaitEvent(d.jayCopy,d.jayFree,0));
++                    CK(cudaMemcpyAsync(peer.jstage,peer.jhost,peer.jhost_bytes,cudaMemcpyHostToDevice,d.jayCopy));
++                    CK(cudaEventRecord(d.jayReady,d.jayCopy));
++                    d.jayPending=l.il+1;
++                }
++            }
++        }
+         while (i0 < i1) {
+             int j = i0 + 1;
+             while (j < i1 && b[j + 1] - b[i0] <= c.C) ++j;
+@@ -7809,12 +7948,12 @@
+                 gg::iq::MmqRowsScope mmq_rows(nrows, b + i0);
+                 gg::iq::FusedScratchScope fused_x(c.y, (size_t) c.C * D * sizeof(float));   // (the int8 rows)
+ #endif
+-                sa.wbase = wbase + (size_t) (i0 - wb0) * stride;   // (wbase: set member wb0's blob)
++                sa.wbase = l.n_cls>1 ? wbase : wbase + (size_t) (i0 - wb0) * stride;   // (wbase: set member wb0's blob)
+                 sa.stride = stride;
+                 sa.lay = l.nm > 1 ? l.hlay : l.lay;
+                 if (l.n_cls > 1 && wbase == l.vram_base) {   // (a mixed layer: its experts' own addresses, slot = expert)
+-                    sa.mix = l.mix;
+-                    sa.eptr = l.d_maddr + i0;
++                    sa.mix = staged ? l.jprompt : l.mix;
++                    sa.eptr = (staged ? l.jtable : l.d_maddr) + i0;
+                 }
+                 sa.n_exp = j - i0;
+                 sa.bounds = d_bounds + i0;
+@@ -8150,6 +8289,23 @@
+         std::memcpy(dst + x.hlay.suh[2], blob + l.lay.suh[2] + (size_t) f0 * 2, (size_t) fn * 2);
+         std::memcpy(dst + x.hlay.svh[2], blob + l.lay.svh[2], (size_t) g.dim * 2);
+     }
++    void jay_split(const Layer& l, int e, const uint8_t* blob, int m, uint8_t* dst) const {
++        const int c = l.cls[(size_t)e];
++        const Layer& x = member(l, m);
++        const int f0 = x.ff0, fn = x.ffn;
++        for (int r = 0; r < 2; ++r) {
++            const size_t tile = (size_t) 16 * l.clay[c].k2[r], nt = (size_t) g.ff / 16, nth = (size_t) fn / 16;
++            for (size_t sl = 0; sl < (size_t) g.dim / 16; ++sl)
++                std::memcpy(dst + x.jlay[c].trellis[r] + sl * nth * tile,
++                            blob + l.clay[c].trellis[r] + (sl * nt + (size_t) f0 / 16) * tile, nth * tile);
++            std::memcpy(dst + x.jlay[c].suh[r], blob + l.clay[c].suh[r], (size_t) g.dim * 2);
++            std::memcpy(dst + x.jlay[c].svh[r], blob + l.clay[c].svh[r] + (size_t) f0 * 2, (size_t) fn * 2);
++        }
++        const size_t row = (size_t) (g.dim / 16) * 16 * l.clay[c].k2[2];
++        std::memcpy(dst + x.jlay[c].trellis[2], blob + l.clay[c].trellis[2] + (size_t) (f0 / 16) * row, (size_t) (fn / 16) * row);
++        std::memcpy(dst + x.jlay[c].suh[2], blob + l.clay[c].suh[2] + (size_t) f0 * 2, (size_t) fn * 2);
++        std::memcpy(dst + x.jlay[c].svh[2], blob + l.clay[c].svh[2], (size_t) g.dim * 2);
++    }
+     void half_to_blob(const Layer& l, const uint8_t* src, int m, uint8_t* blob) const {
+         if (l.lay.fmt == gg::kFmtMXFP4) return mx_half_to_blob(l, src, m, blob);
+         const Layer& x = member(l, m);
+@@ -8515,9 +8671,17 @@
+         // in VRAM, in its class's arena - one GPU, no lending of the experts' room (the prompt path keeps its own)
+         bool mixed = false;
+         for (const Layer& l : L) mixed = mixed || l.n_cls > 1;
+-        if (mixed && (devs.size() != 1 || groups.size() != 1 || groups[0].mem.size() != 1)) {
+-            err = "a mixed-precision EXL3 quant (experts at different K in a layer) runs on one GPU for now";
+-            return false;
++        if (mixed) {
++            if (devs.size() != 2 || groups.size() != 1 || groups[0].mem.size() != 2 || file_experts) {
++                err = "jay1214 mixed EXL3 needs two identical GPUs, --tp 2 --mmap-experts off";
++                return false;
++            }
++            for (const Layer& l : L) {
++                if (l.mtp ? l.n_cls > 1 : (l.n_cls < 2 || l.nm != 2 || 2*l.n_cls > x3::kMaxClasses)) {
++                    err = "jay1214: expected a mixed TP2 trunk and uniform MTP layers";
++                    return false;
++                }
++            }
+         }
+         // a lending device (Chunk::borrow) whose experts' room would hardly hold the prompt path's (a GPU with little
+         // left for experts, --vram-experts near 0): its own room after all, taken before the experts' as before
+@@ -8669,21 +8833,6 @@
+                 room = std::max(0.0, room - std::min(capped, all) * nm);
+                 for (double& v : own) v = std::min(v, capped);   // (DS4_TP_GGUF_UNEVEN's fit: the commit's share too)
+             }
+-            // a mixed-precision layer's experts first, every one of them (its kernels find each in its class's arena;
+-            // such a quant runs on one GPU, so the group's one member)
+-            for (Layer& l : L)
+-                if (l.grp == (int) gi && l.n_cls > 1) {
+-                    double b = 0;
+-                    for (int e = 0; e < l.n_exp; ++e) b += (double) align256(l.cblob[l.cls[(size_t) e]]);
+-                    if (b > mroom[0]) {
+-                        err = "layer " + std::to_string(l.il) + "'s experts (" + std::to_string(b / 1e9) +
+-                              " GB) do not fit the GPU's room left (" + std::to_string(mroom[0] / 1e9) +
+-                              " GB): a mixed-precision quant keeps every expert in VRAM";
+-                        return false;
+-                    }
+-                    mroom[0] -= b;
+-                    l.n_vram = l.n_exp;
+-                }
+             // the drafter's experts first (every draft uses its blocks) - a block is its member's alone (the lead's,
+             // unless DS4_DRAFT_DEV names another), so it takes that member's room; the trunk's layers then what the
+             // tightest member has left
+@@ -8746,6 +8895,56 @@
+                     if (++l.n_vram < l.n_exp) pq.push({sh[(size_t) il][(size_t) l.n_vram] / ucount(l), il});
+                 }
+             }
++            // Allocate mixed experts after charging the DSpark blocks to their actual GPU.
++            // Keep each member's hot fraction resident and a reusable prefill buffer per GPU.
++            if (mixed) {
++                for (int m = 0; m < 2; ++m) {
++                    size_t total = 0;
++                    for (Layer& l : L) if (!l.mtp) {
++                        Layer& x = member(l,m);
++                        x.jtotal = 0;
++                        for (int c = 0; c < l.n_cls; ++c) {
++                            x3::ExpertLayout& h = x.jlay[c];
++                            h = l.clay[c];
++                            size_t off = 0;
++                            for (int r=0; r<3; ++r) {
++                                const int k = r < 2 ? g.dim : x.ffn, n = r < 2 ? x.ffn : g.dim;
++                                h.trellis[r] = off;
++                                off += align256(x3::trellis_bytes_k2(k, n, h.k2[r]));
++                                h.suh[r] = off; off += align256((size_t) k * 2);
++                                h.svh[r] = off; off += align256((size_t) n * 2);
++                            }
++                            x.jbytes[c] = off;
++                        }
++                        for (int e=0; e<l.n_exp; ++e) x.jtotal += x.jbytes[l.cls[(size_t)e]];
++                        total += x.jtotal;
++                    }
++                    const char* prefetch=std::getenv("JAY_PREFETCH");
++                    const bool pipeline=chunk>0 && prefetch && std::atoi(prefetch)>0;
++                    const size_t scratch = chunk > 0 ? (size_t(pipeline?4:2)<<30) : 0;
++                    const double usable = mroom[(size_t)m] - double(scratch) - (128u<<20);
++                    if (usable < 1.0 || !total) { err="jay1214: insufficient memory for mixed rank"; return false; }
++                    const double frac = std::min(1.0,usable/double(total));
++                    Dev& d = devs[(size_t)groups[gi].mem[(size_t)m]];
++                    CK(cudaSetDevice(d.id));
++                    uint8_t* buf = nullptr;
++                    if (scratch && !dalloc(d,buf,scratch,err)) return false;
++                    if (pipeline) {
++                        CK(cudaStreamCreateWithFlags(&d.jayCopy,cudaStreamNonBlocking));
++                        CK(cudaEventCreateWithFlags(&d.jayReady,cudaEventDisableTiming));
++                        CK(cudaEventCreateWithFlags(&d.jayFree,cudaEventDisableTiming));
++                        std::fprintf(stderr,"jay-cache: rank %d overlapping prompt transfers, two buffers\n",m);
++                    }
++                    for (Layer& l : L) if (!l.mtp) {
++                        Layer& x=member(l,m);
++                        x.jbudget = size_t(x.jtotal * frac);
++                        x.jstage = pipeline && (l.il&1) ? buf+(size_t(2)<<30) : buf;
++                        x.n_vram = x.n_exp;  // every route has a device-accessible pointer
++                    }
++                    std::fprintf(stderr,"jay1214: rank %d, %.3f GB mixed trunk, %.3f GB VRAM budget, %.3f GB prompt workspace, %.3f GB mapped RAM minimum\n",
++                                 m,total/1e9,total*frac/1e9,scratch/1e9,total*(1.0-frac)/1e9);
++                }
++            }
+             // (DS4_TP_SHARES: each member's room in the mean part's bytes - its own part of a slot is not the mean's -
+             //  so the proposal takes the member whose room runs out first in slots; trim_to_fit then checks the bytes)
+             if (!tp_auto_given) tp_auto_plan((int) gi, mroom, charged, ucount);
+@@ -9038,50 +9237,117 @@
+             std::stable_sort(order.begin(), order.end(), [&](int a, int b) { return p[a] > p[b]; });
+             l.slot.assign((size_t) l.n_exp, -1);
+             l.host.assign((size_t) l.n_exp, nullptr);
+-            if (l.n_cls > 1) {   // every expert in VRAM, slot e = expert e, class c's experts in its own arena
+-                Dev& d = devs[(size_t) l.dev];
+-                cudaSetDevice(d.id);
+-                l.n_slots = l.n_vram = l.n_main = l.pv_n = l.n_exp;
+-                l.spare_vram = -1;
+-                l.maddr.assign((size_t) l.n_exp, nullptr);
+-                l.mix = x3::MixedLayouts{};
+-                l.mix.n = l.n_cls;
+-                for (int c = 0; c < l.n_cls; ++c) {
+-                    int n = 0;
+-                    for (uint8_t x : l.cls) n += x == c;
+-                    const size_t step = align256(l.cblob[c]);
+-                    void* v = nullptr;
+-                    if (!arena_alloc(d, v, (size_t) n * step,
+-                                     "layer " + std::to_string(l.il) + "'s class " + std::to_string(c) + " (" +
+-                                         std::to_string(n) + " experts)", err))
+-                        return false;
+-                    d.allocs.push_back(v);
+-                    d.experts += (size_t) n * step;
+-                    int i = 0;
+-                    for (int e = 0; e < l.n_exp; ++e)
+-                        if (l.cls[(size_t) e] == c) l.maddr[(size_t) e] = (uint8_t*) v + (size_t) (i++) * step;
+-                    l.mix.lo[c] = (unsigned long long) v;
+-                    l.mix.hi[c] = (unsigned long long) v + (size_t) n * step;
+-                    l.mix.lay[c] = l.clay[c];
+-                }
+-                if (l.vram_base == nullptr) l.vram_base = l.maddr[0];
+-                for (int e = 0; e < l.n_exp; ++e) l.slot[(size_t) e] = e;
+-                std::vector<unsigned long long> tab((size_t) l.n_exp);
+-                for (int e = 0; e < l.n_exp; ++e) tab[(size_t) e] = (unsigned long long) l.maddr[(size_t) e];
+-                if (!dalloc(d, l.d_maddr, (size_t) l.n_exp, err)) return false;
+-                CK(cudaMemcpy(l.d_maddr, tab.data(), tab.size() * 8, cudaMemcpyHostToDevice));
+-                CK(cudaMemcpy(l.vram_tab, tab.data(), tab.size() * 8, cudaMemcpyHostToDevice));
+-                l.heat.assign((size_t) l.n_exp, 0.0f);
+-                l.hh.assign((size_t) l.n_exp, {nullptr, nullptr, nullptr, nullptr});
+-                l.vm.assign((size_t) l.n_exp, {});
+-                for (int e = 0; e < l.n_exp; ++e) set_vm(l, e, e);
+-                if (!halloc(l.tab_pin, (size_t) 2 * l.nm, err)) return false;
+-                if (o.verbose) {
+-                    double gb = 0;
+-                    for (int c = 0; c < l.n_cls; ++c) gb += (double) (l.mix.hi[c] - l.mix.lo[c]) / 1e9;
+-                    std::fprintf(stderr, "ds4: %s %d experts in VRAM in %d class arenas (%.2f GB)\n", l.name.c_str(),
+-                                 l.n_exp, l.n_cls, gb);
+-                }
++            if (l.n_cls > 1) {
++                for (int e=0; e<l.n_exp; ++e) l.slot[(size_t)e]=e;
++                for (int m=0; m<l.nm; ++m) {
++                    Layer& x=member(l,m);
++                    Dev& d=devs[(size_t)x.dev];
++                    CK(cudaSetDevice(d.id));
++                    x.n_slots=x.n_vram=x.n_main=x.pv_n=l.n_exp;
++                    x.spare_vram=-1;
++                    x.maddr.assign((size_t)l.n_exp,nullptr);
++                    x.jcold.assign((size_t)l.n_exp,0);
++                    // Cache a configurable part of the budget in LRU slots of the correct size.
++                    const char* option=std::getenv("JAY_CACHE_PCT");
++                    const int pct=option?std::clamp(std::atoi(option),0,100):0;
++                    if (pct && (l.n_exp!=384 || l.n_cls>16)) {err="jay: unexpected expert geometry"; return false;}
++                    JayCache cache{};
++                    std::fill_n(cache.loc,384,-1);
++                    std::fill_n(cache.owner,384,-1);
++                    std::fill_n(cache.cls,384,-1);
++                    int coldCount[16]={}, capacity[16]={};
++                    const size_t staticBudget=x.jbudget*(100-pct)/100;
++                    size_t hot=0;
++                    std::vector<int> ranked(order);
++                    std::stable_sort(ranked.begin(),ranked.end(),[&](int i,int j) {
++                        return (uint64_t)p[i]*x.jbytes[l.cls[(size_t)j]] > (uint64_t)p[j]*x.jbytes[l.cls[(size_t)i]];
++                    });
++                    for (int e : ranked) {
++                        size_t n=x.jbytes[l.cls[(size_t)e]];
++                        if (hot+n <= staticBudget) hot+=n;
++                        else {
++                            x.jcold[(size_t)e]=1;
++                            int c=l.cls[(size_t)e];
++                            cache.cls[e]=c;
++                            ++coldCount[c];
++                        }
++                    }
++                    x.jhost_bytes=x.jtotal-hot;
++                    if (x.jhost_bytes > (size_t(2)<<30)) x.jstage=nullptr;
++                    uint8_t* resident=nullptr;
++                    size_t dyn=0;
++                    if(pct) {
++                        // Give classes proportional coverage. The rarest layouts get a slot first.
++                        const size_t budget=x.jbudget-hot;
++                        for (;;) {
++                            int best=-1;
++                            for(int c=0;c<l.n_cls;++c) {
++                                if (capacity[c]>=coldCount[c] || dyn+x.jbytes[c]>budget) continue;
++                                if(best<0 || capacity[c]*coldCount[best]<capacity[best]*coldCount[c]) best=c;
++                            }
++                            if(best<0)break;
++                            ++capacity[best]; dyn+=x.jbytes[best];
++                        }
++                    }
++                    if (hot+dyn && !dalloc(d,resident,hot+dyn,err)) return false;
++                    d.experts+=hot+dyn;
++                    int nSlots=0;
++                    if (x.jhost_bytes) {
++                        if (!hmap(x.jhost,x.jhost_bytes,err)) return false;
++                        void* devptr=nullptr;
++                        CK(cudaHostGetDevicePointer(&devptr,x.jhost,0));
++                        if (devptr!=x.jhost) { err="jay1214: host mapping needs identical device addresses"; return false; }
++                    }
++                    std::vector<unsigned long long> tab((size_t)l.n_exp),ptab((size_t)l.n_exp);
++                    x.mix=x3::MixedLayouts{};
++                    x.jprompt=x3::MixedLayouts{};
++                    x.mix.n=x.jprompt.n=2*l.n_cls;
++                    for (int cold=0;cold<=1;++cold) {
++                        size_t off=0;
++                        uint8_t* base = cold ? x.jhost : resident;
++                        uint8_t* tmp = cold && x.jstage ? x.jstage : base;
++                        for (int c=0;c<l.n_cls;++c) {
++                            const int j=c+cold*l.n_cls;
++                            x.mix.lay[j]=x.jprompt.lay[j]=x.jlay[c];
++                            x.mix.lo[j]=(unsigned long long)base + off;
++                            x.jprompt.lo[j]=(unsigned long long)tmp + off;
++                            for (int e=0;e<l.n_exp;++e) if (l.cls[(size_t)e]==c && x.jcold[(size_t)e]==cold) {
++                                x.maddr[(size_t)e]=base+off;
++                                tab[(size_t)e]=(unsigned long long)base+off;
++                                ptab[(size_t)e]=(unsigned long long)tmp+off;
++                                off+=x.jbytes[c];
++                            }
++                            if(!cold && dyn) {
++                                cache.vectors[c]=int(x.jbytes[c]/16);
++                                cache.lo[c]=nSlots;
++                                for(int z=0;z<capacity[c];++z) {
++                                    cache.dst[nSlots++]=(unsigned long long)base+off;
++                                    off+=x.jbytes[c];
++                                }
++                                cache.hi[c]=nSlots;
++                            }
++                            x.mix.hi[j]=(unsigned long long)base+off;
++                            x.jprompt.hi[j]=(unsigned long long)tmp+off;
++                        }
++                        if (off!=(cold ? x.jhost_bytes:hot+dyn)) {err="jay1214 mixed byte count mismatch";return false;}
++                    }
++                    if(dyn) {
++                        if(!dalloc(d,x.jayCache,1,err))return false;
++                        CK(cudaMemcpy(x.jayCache,&cache,sizeof(cache),cudaMemcpyHostToDevice));
++                        if (!l.il || o.verbose) std::fprintf(stderr,"jay-cache: GPU%d layer %d, %d%%, %d slots, %.2f MB static + %.2f MB LRU\n",d.id,l.il,pct,nSlots,hot/1e6,dyn/1e6);
++                    }
++                    x.vram_base=x.maddr[0];
++                    if (!dalloc(d,x.d_maddr,(size_t)l.n_exp,err) || !dalloc(d,x.jtable,(size_t)l.n_exp,err)) return false;
++                    CK(cudaMemcpy(x.d_maddr,tab.data(),tab.size()*8,cudaMemcpyHostToDevice));
++                    CK(cudaMemcpy(x.vram_tab,tab.data(),tab.size()*8,cudaMemcpyHostToDevice));
++                    CK(cudaMemcpy(x.jtable,ptab.data(),ptab.size()*8,cudaMemcpyHostToDevice));
++                    if (l.il==0 || o.verbose) std::fprintf(stderr,"jay1214: layer %d rank %d, %d layouts, %zu resident + %zu mapped bytes, staged prefill %d\n",
++                       l.il,m,l.n_cls,hot,x.jhost_bytes,int(x.jstage!=nullptr));
++                }
++                l.heat.assign((size_t)l.n_exp,0.0f);
++                l.hh.assign((size_t)l.n_exp,{nullptr,nullptr,nullptr,nullptr});
++                l.vm.assign((size_t)l.n_exp,{});
++                if (!halloc(l.tab_pin,(size_t)2*l.nm,err)) return false;
+                 continue;
+             }
+             const size_t li = (size_t) (&l - &L[0]);
+@@ -9365,6 +9631,16 @@
+                 CK(cudaMemcpy(x.vram_tab, tab.data(), tab.size() * 8, cudaMemcpyHostToDevice));
+             }
+         }
++        if (mixed) {
++            for (int m=0; m<2; ++m) {
++                size_t mapped=0; int unstaged=0;
++                for (const auto& l : L) if (!l.mtp) {
++                    const auto& x=member(l,m); mapped+=x.jhost_bytes;
++                    if (!x.jstage) ++unstaged;
++                }
++                std::fprintf(stderr,"jay-cache: rank %d total routed weights mapped %.3f GB, %d layers with staging off\n",m,mapped/1e9,unstaged);
++            }
++        }
+         if (recent_fit > 0) {
+             if (fit_note.layers > 0)
+                 std::fprintf(stderr, "ds4: DS4_RECENT_FIT=%d: %d layers keep %d-%d recent slots where the default split keeps "
+@@ -10861,7 +11137,13 @@
+                                 cudaSetDevice(d.id);
+                                 cur_dev = d.id;
+                             }
+-                            if (l.nm > 1) blob_to_half(l, stage, m, stage2);
++                            if (l.n_cls > 1) {
++                                if (x.jcold[(size_t)e]) {
++                                    jay_split(l,e,stage,m,x.maddr[(size_t)e]);
++                                    continue;
++                                }
++                                jay_split(l,e,stage,m,stage2);
++                            } else if (l.nm > 1) blob_to_half(l, stage, m, stage2);
+                             up = cudaMemcpy(sat(l, x, l.slot[(size_t) e], unit(x)), l.nm > 1 ? stage2 : stage,
+                                             slot_bytes(l, x, l.slot[(size_t) e]), cudaMemcpyHostToDevice) == cudaSuccess;
+                         }
+@@ -27001,6 +27283,10 @@
+                               prior_for(l));
+             }
+             if (rh_mir() && lead && !rh_req_out(slot, T, s, err)) return false;
++            if (l.jayCache) {
++                jay_cache_plan<<<1,512,0,s>>>(l.jayCache,d.ridx,d.plan_ptr,T,l.k_exp,l.n_cls);
++                jay_cache_fetch<<<192,128,0,s>>>(l.jayCache);
++            }
+             {
+                 x3::MvJob js[2] = {job(l.s1, d.x, d.sg, T, D, FF), job(l.s3, d.x, d.su, T, D, FF)};
+                 if (!mv_n(d, js, 2, err, ffn_q8)) return false;
+@@ -28057,6 +28343,19 @@
+     }
+ 
+     void save_profile() const {
++        if (std::getenv("JAY_STATS") && !L.empty() && L[0].jayCache) {
++            int last=0;cudaGetDevice(&last);
++            unsigned long long fills=0,reads=0,bytes=0;
++            for(const auto& l:L) if(l.jayCache) {
++                cudaSetDevice(devs[(size_t)l.dev].id);
++                JayCache h{};
++                if(cudaMemcpy(&h,l.jayCache,sizeof(h),cudaMemcpyDeviceToHost)==cudaSuccess) {
++                    fills+=h.fills; reads+=h.reads; bytes+=h.bytes;
++                }
++            }
++            cudaSetDevice(last);
++            std::fprintf(stderr,"jay-cache cumulative rank0: %llu fills, %llu picks, %.2f GB fetched\n",fills,reads,bytes/1e9);
++        }
+         if (std::getenv("DS4_CPU_STATS") != nullptr && cpu_calls > 0)
+             std::fprintf(stderr, "CPU lane: %ld calls, %.2f experts and %.2f rows a call; per call: gate/up %.3f ms, "
+                                  "bands %.3f, down %.3f, down bands %.3f\n", cpu_calls, (double) cpu_ents / cpu_calls,
+--- a/src/kernels/cuda/exl3.cu
++++ b/src/kernels/cuda/exl3.cu
+@@ -1496,7 +1496,7 @@
+ 
+ // ---------------------------------------------------------------- a mixed-precision layer's experts (MixedLayouts)
+ // Each expert's layout by its class (the class whose VRAM range holds its blob), each part's K picked per block - the
+-// same arithmetic as the one-layout kernels above for an expert of that K.  K 1-4 (K2 2, 4, 6, 8).
++// same arithmetic as the one-layout kernels above for an expert of that K.  K 1-4; also K 1.5, 2.5, 3.5 and 5 on mul1.
+ struct KMix {   // (compact: 32 classes in ~1.8 KB of kernel arguments - a blob's offsets fit 32 bits)
+     int n;
+     unsigned long long lo[kMaxClasses], hi[kMaxClasses];
+@@ -1524,12 +1524,20 @@
+     return 0;
+ }
+ union MixSmem {
++    BlockSmem<10> k50;
++    BlockSmem<3> k15;
++    BlockSmem<5> k25;
++    BlockSmem<7> k35;
+     BlockSmem<2> k1;
+     BlockSmem<4> k2;
+     BlockSmem<6> k3;
+     BlockSmem<8> k4;
+ };
+ __device__ __forceinline__ float* mix_out(int k2, MixSmem& u) {
++    if (k2 == 10) return u.k50.out;
++    if (k2 == 3) return u.k15.out;
++    if (k2 == 5) return u.k25.out;
++    if (k2 == 7) return u.k35.out;
+     return k2 == 2 ? u.k1.out : k2 == 4 ? u.k2.out : k2 == 6 ? u.k3.out : u.k4.out;
+ }
+ // (the token and the window kernels inline it each their own way: their bits agree because the HIP build fuses
+@@ -1538,6 +1546,10 @@
+ __device__ __forceinline__ void mix_gemv(int k2, const uint32_t* tr, int ld, int tc0, int k0, int k1, const Input& x,
+                                          const uint16_t* suh, int nc, MixSmem& u) {
+     switch (k2) {
++    case 10: if constexpr (cb == 2) block_gemv<10, cb, Input, 1>(tr, ld, tc0, k0, k1, x, suh, nc, u.k50); break;
++    case 3: if constexpr (cb == 2) block_gemv<3, cb, Input, 1>(tr, ld, tc0, k0, k1, x, suh, nc, u.k15); break;
++    case 5: if constexpr (cb == 2) block_gemv<5, cb, Input, 1>(tr, ld, tc0, k0, k1, x, suh, nc, u.k25); break;
++    case 7: if constexpr (cb == 2) block_gemv<7, cb, Input, 1>(tr, ld, tc0, k0, k1, x, suh, nc, u.k35); break;
+     case 2: block_gemv<2, cb, Input, 1>(tr, ld, tc0, k0, k1, x, suh, nc, u.k1); break;
+     case 4: block_gemv<4, cb, Input, 1>(tr, ld, tc0, k0, k1, x, suh, nc, u.k2); break;
+     case 6: block_gemv<6, cb, Input, 1>(tr, ld, tc0, k0, k1, x, suh, nc, u.k3); break;
+@@ -3105,7 +3117,7 @@
+ #if defined(EXL3_WMMA_RDNA4)
+     __shared__ __align__(16) Rdna4Smem<NR> sm;
+ #else
+-    __shared__ __align__(16) WmmaSmem<8, NR> sm;
++    __shared__ __align__(16) WmmaSmem<10, NR> sm;
+ #endif
+     __shared__ float gate[NR * kCols];
+     const int e = blockIdx.z, g = blockIdx.y;
+@@ -3121,6 +3133,10 @@
+         const uint32_t* tr = (const uint32_t*) (blob + mx.tr[c][r]);
+         const uint16_t* suh = (const uint16_t*) (blob + mx.suh[c][r]);
+         switch (mx.k2[c][r]) {
++        case 10: if constexpr (cb == 2) block_gemm_w<10, cb, 10, NR>(tr, ld, g * 8, 0, k1, in, suh, nc, sm); break;
++        case 3: if constexpr (cb == 2) block_gemm_w<3, cb, 8, NR>(tr, ld, g * 8, 0, k1, in, suh, nc, sm); break;
++        case 5: if constexpr (cb == 2) block_gemm_w<5, cb, 8, NR>(tr, ld, g * 8, 0, k1, in, suh, nc, sm); break;
++        case 7: if constexpr (cb == 2) block_gemm_w<7, cb, 8, NR>(tr, ld, g * 8, 0, k1, in, suh, nc, sm); break;
+         case 2: block_gemm_w<2, cb, 8, NR>(tr, ld, g * 8, 0, k1, in, suh, nc, sm); break;
+         case 4: block_gemm_w<4, cb, 8, NR>(tr, ld, g * 8, 0, k1, in, suh, nc, sm); break;
+         case 6: block_gemm_w<6, cb, 8, NR>(tr, ld, g * 8, 0, k1, in, suh, nc, sm); break;
+@@ -4026,14 +4042,14 @@
+ bool mixed_supported(const ExpertLayout& lay) {
+     if (lay.fmt != 0 || lay.cb < 0 || lay.cb > 2) return false;
+     for (int r = 0; r < 3; ++r)
+-        if (lay.k2[r] != 2 && lay.k2[r] != 4 && lay.k2[r] != 6 && lay.k2[r] != 8) return false;
++        if (lay.k2[r] > (lay.cb==2 ? 10 : 8) || !k2_supported(lay.k2[r], lay.cb)) return false;
+     return true;
+ }
+ static bool mixed_ok(const MixedLayouts& mx, const char* what) {
+     bool ok = mx.n >= 1 && mx.n <= kMaxClasses;
+     for (int c = 0; ok && c < mx.n; ++c) ok = mixed_supported(mx.lay[c]) && mx.lay[c].cb == mx.lay[0].cb;
+     if (!ok) {
+-        std::fprintf(stderr, "exl3 %s: a mixed layer's classes not covered (K 1-4, one codebook)\n", what);
++        std::fprintf(stderr, "exl3 %s: a mixed layer's classes not covered (K 1-4 or mul1 through 5, one codebook)\n", what);
+         g_launch_errors.fetch_add(1, std::memory_order_relaxed);
+     }
+     return ok;
+--- a/tests/exl3_test.cu
++++ b/tests/exl3_test.cu
+@@ -826,10 +826,12 @@
+ // a mixed-precision layer: 3 experts each at its own K for gate / up / down, each in its own allocation
+ // (its class), through the token path (moe_gate_up + moe_down, a plan of the 3) and the prompt path (set_gate_up +
+ // set_down with an address table) against the reference
+-void test_mixed(int cb) {
++void test_mixed(int cb, bool half_bits = false) {
+     const int E = 512, F = 256, T = 64;
+     const float limit = 1.5f;
+-    const int ks[3][3] = {{2, 2, 4}, {4, 2, 6}, {6, 8, 2}};   // (gate, up, down) K2 of each expert
++    const int full[3][3] = {{2, 2, 4}, {4, 2, 6}, {6, 8, 2}};
++    const int halfk[3][3] = {{3, 3, 5}, {5, 5, 6}, {7, 7, 10}};
++    const auto& ks = half_bits ? halfk : full;   // (gate, up, down) K2 of each expert
+     const int counts[3] = {37, 5, 70};
+     HostMat parts[3][3];
+     ex::MixedLayouts mix;
+@@ -1056,7 +1058,7 @@
+         std::vector<uint8_t> b;
+         size_t at = 0;
+         for (int r = 0; r < 3; ++r) {
+-            const int kr = mixed ? 2 * (1 + (e + 2 * r) % 4) : r < 2 ? k2 : kd;
++            const int kr = mixed ? (k2 == 3 ? (e == 0 && r == 2 ? 10 : 3 + (e + 2 * r) % 6) : 2 * (1 + (e + 2 * r) % 4)) : r < 2 ? k2 : kd;
+             const HostMat p = r < 2 ? make_mat(E, F, kr, cb) : make_mat(F, E, kr, cb);
+             const size_t o_suh = at, o_svh = o_suh + p.suh.size() * 2, o_tr = o_svh + p.svh.size() * 2 + 4;
+             at = o_tr + p.tr.size() * 4;
+@@ -2690,6 +2692,9 @@
+     test_set(5, 2, 8);
+     test_set(4, 2, 0, 130, 140);   // 128+ rows a set: gfx11's 64-row shaped blocks (EXL3_WMMA_SHAPE) against the reference
+     test_set(5, 2, 0, 130, 140);
++    std::printf("1214 mixed half-bit kernels (mul1)\n");
++    test_mixed(2, true);
++    for (int T : {2, 7, 16}) test_win(3, 2, T, 0, true);
+     for (int cb : {0, 2}) test_mixed(cb);   // (a mixed-precision layer)
+     for (int T : {2, 7, 16}) test_win(4, 2, T, 0, true);   // (a mixed layer's window: the token path's bits too)
+     test_win(4, 0, 7, 0, true);

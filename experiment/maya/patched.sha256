@@ -1,0 +1,3 @@
+7f353d7d66f9812a211aafdccd0c6fbbd04fe549b0e73583f6b14117ea22120e  src/ds4/ds4_model.cu
+391ab853ebdad824d2fed8dbae383dfc38438751472a2e901f80618da13b72c3  src/kernels/cuda/exl3.cu
+cf7490a0dceb6c0d23976192c158090c48bcfccf8a809e58e142a90c62df3385  tests/exl3_test.cu
