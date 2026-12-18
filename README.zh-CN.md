@@ -10,7 +10,7 @@
 
 会话开头有一句问候。提交[这一条中文游戏需求](experiment/prompt.zh.txt)之后，我只发过三次 `resume` 和一次 `continue`，没有追加设计修改。一次手动停止、一次输出到达上限、两次连接错误导致任务分段执行。原提示词要求自主迭代，代理在过程中委派了一个子代理，反复运行、检查和修改游戏。
 
-[原始游戏标签](https://github.com/zihaomu/sengit-one-prompt/tree/original-game/game)保留生成的游戏源码，并附授权说明。[公开版差异](https://github.com/zihaomu/sengit-one-prompt/compare/original-game...main)包括 Pages 子路径适配、可编辑文本转义、测试移植、开发依赖更新和补全署名。复现脚本和展示网页在游戏开发结束后单独整理。
+[原始游戏标签](https://github.com/zihaomu/sengit-one-prompt/tree/original-game/game)保留生成的游戏源码，并附授权说明。[公开版差异](https://github.com/zihaomu/sengit-one-prompt/compare/original-game...main)包括 Pages 子路径适配、将三个街景道具打包成 GLB 以减少网络请求、可编辑文本转义、测试移植、开发依赖更新和补全署名。复现脚本和展示网页在游戏开发结束后单独整理。
 
 ## 先玩一局
 

@@ -17,7 +17,13 @@ assert.equal(run.main.inputSeries.findIndex(n=>n>262144)+1,74);
 assert(existsSync('game/dist/index.html'),'Build game first');
 mkdirSync(out,{recursive:true});
 cpSync('site',out,{recursive:true});
-cpSync('game/dist',out+'/play',{recursive:true});
+// The production GLBs already contain the original textures and geometry.
+const packed = ['street_lamp_01','potted_plant_02','covered_car'];
+for (const name of packed) assert(existsSync('game/dist/assets/props/'+name+'.glb'));
+cpSync('game/dist',out+'/play',{
+  recursive:true,
+  filter:src=>!packed.some(name=>src.replaceAll('\\','/').endsWith('/assets/models/'+name)),
+});
 for (const name of ['prompt.zh.txt','run.json']) cpSync('experiment/'+name,out+'/'+name);
 cpSync('game/CREDITS.md',out+'/play/CREDITS.md');
 cpSync('LICENSE',out+'/play/LICENSE.txt');

@@ -24,7 +24,10 @@ async function loadHDR(url) {
   return tex;
 }
 
-async function loadGLTF(url) {
+async function loadGLTF(name) {
+  const url = import.meta.env.PROD
+    ? './assets/props/' + name + '.glb'
+    : './assets/models/' + name + '/' + name + '.gltf';
   return gltfLoader.loadAsync(url);
 }
 
@@ -54,9 +57,9 @@ export async function loadEnvMap(renderer) {
 // Loads the three Poly Haven CC0 models used in the streetscape.
 export async function loadCityModels() {
   const [lamp, plant, covered] = await Promise.all([
-    loadGLTF('./assets/models/street_lamp_01/street_lamp_01.gltf'),
-    loadGLTF('./assets/models/potted_plant_02/potted_plant_02.gltf'),
-    loadGLTF('./assets/models/covered_car/covered_car.gltf'),
+    loadGLTF('street_lamp_01'),
+    loadGLTF('potted_plant_02'),
+    loadGLTF('covered_car'),
   ]);
   return { lamp: lamp.scene, plant: plant.scene, covered: covered.scene };
 }
