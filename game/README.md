@@ -6,10 +6,10 @@ Semua dunia, sirkuit, bangunan, warung, bus kota, angkot, ojek, papan iklan, tek
 
 ## Menjalankan
 
-Butuh Node.js 18+ (diuji dengan Node 26) dan browser berbasis Chromium dengan WebGL.
+Butuh Node.js 24+ (diuji dengan Node 26) dan browser berbasis Chromium dengan WebGL.
 
 ```bash
-npm install
+npm ci
 npm run dev          # http://127.0.0.1:5173
 # produksi
 npm run build

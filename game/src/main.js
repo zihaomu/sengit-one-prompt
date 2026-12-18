@@ -1,3 +1,4 @@
+import { htmlText } from './utils.js';
 import * as THREE from 'three';
 import { loadConfig } from './config.js';
 import { Track } from './track.js';
@@ -28,7 +29,7 @@ async function boot() {
     console.error('[SENGIT] fatal', err?.stack || err);
     const box = document.getElementById('fatal');
     box.classList.remove('hidden');
-    box.innerHTML = `<div class="fatal-inner"><h2>⚠ GAME GAGAL DIMUAT</h2><p>${String(err?.message || err)}</p><p style="opacity:.7;font-size:12px">Coba refresh halaman atau gunakan browser Chrome terbaru dengan WebGL aktif.</p></div>`;
+    box.innerHTML = `<div class="fatal-inner"><h2>⚠ GAME GAGAL DIMUAT</h2><p>${htmlText(err?.message || err)}</p><p style="opacity:.7;font-size:12px">Coba refresh halaman atau gunakan browser Chrome terbaru dengan WebGL aktif.</p></div>`;
     const ld = document.getElementById('loading');
     if (ld) ld.classList.add('hidden');
   };

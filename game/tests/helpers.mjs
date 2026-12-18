@@ -2,7 +2,7 @@ import puppeteer from 'puppeteer-core';
 import fs from 'node:fs';
 import path from 'node:path';
 
-export const CHROME = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
+export const CHROME = process.env.CHROME_PATH || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
 export const URL = process.env.SENGIT_URL || 'http://127.0.0.1:5173/';
 export const SHOTS = path.resolve('tests/screens');
 fs.mkdirSync(SHOTS, { recursive: true });
@@ -15,13 +15,12 @@ export async function launchBrowser({ width = 1600, height = 900 } = {}) {
       '--window-size=' + width + ',' + height,
       '--ignore-gpu-blocklist',
       '--enable-webgl',
-      '--use-angle=metal',
+      ...(process.platform === 'darwin' ? ['--use-angle=metal'] : []),
       '--enable-unsafe-swiftshader',
       '--autoplay-policy=no-user-gesture-required',
       '--mute-audio',
       '--disable-features=Translate',
       '--hide-scrollbars',
-      '--no-sandbox',
     ],
     defaultViewport: { width, height, deviceScaleFactor: 1 },
     protocolTimeout: 180000,

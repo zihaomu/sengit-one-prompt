@@ -41,8 +41,8 @@ Di `public/assets/fonts/` (woff2 latin subset, lisensi di `OFL-bebasneue.txt` da
 ## Perangkat Lunak
 
 - **Three.js** 0.180.0 — MIT License — <https://threejs.org>.
-- **Vite** 5.4.11 — MIT License — build/dev server.
-- **Puppeteer Core** 23.11.1 — Apache-2.0 — hanya alat tes pengembangan (tidak ikut ke bundle game).
+- **Vite** 8.4.4 — MIT License — build/dev server.
+- **Puppeteer Core** 26.3.0 — Apache-2.0 — hanya alat tes pengembangan (tidak ikut ke bundle game).
 
 ## Catatan Orisinalitas
 

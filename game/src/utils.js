@@ -121,3 +121,10 @@ export function makeNoise2D(seed) {
     return lerp(lerp(a, b, u), lerp(c, d, u), v);
   };
 }
+
+// Player and sponsor names can also come from browser storage.
+export function htmlText(value) {
+  const span = document.createElement('span');
+  span.textContent = String(value);
+  return span.innerHTML;
+}

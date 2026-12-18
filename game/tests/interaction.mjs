@@ -1,5 +1,5 @@
 import fs from 'node:fs';
-import { launchBrowser, openGame, shot, state, sleep } from './helpers.mjs';
+import { URL, launchBrowser, openGame, shot, state, sleep } from './helpers.mjs';
 const browser = await launchBrowser();
 const { page, logs } = await openGame(browser);
 await sleep(800);
@@ -53,7 +53,7 @@ await shot(page, '21-menu-custom.png');
 // ── persistence check: reload with stored config only ──
 const page2 = await page.browser().newPage();
 await page2.setViewport({ width: 1600, height: 900 });
-await page2.goto('http://127.0.0.1:5173/', { waitUntil: 'domcontentloaded' });
+await page2.goto(URL, { waitUntil: 'domcontentloaded' });
 await page2.waitForFunction(() => window.__SENGIT__ && window.__SENGIT__.ready === true, { timeout: 60000, polling: 100 });
 const persisted = await page2.evaluate(() => ({ sponsor0: window.__SENGIT__.game.config.sponsors[0].name, driver: window.__SENGIT__.game.config.livery.driver, paint: window.__SENGIT__.game.player.visual.paintMat.color.getHexString() }));
 console.log('persisted reload', JSON.stringify(persisted));

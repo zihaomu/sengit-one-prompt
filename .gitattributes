@@ -1,0 +1,5 @@
+experiment/maya/*.patch -text
+*.woff2 -text
+*.glb -text
+*.hdr -text
+*.gltf -text

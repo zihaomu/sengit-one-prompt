@@ -31,18 +31,18 @@ async function loadGLTF(url) {
 // PBR set for the asphalt + sidewalk, downloaded from Poly Haven (CC0).
 export async function loadWorldTextures() {
   const [asphaltDiff, asphaltNor, asphaltRough, sidewalkDiff, sidewalkNor, sidewalkRough] = await Promise.all([
-    loadTexture('/assets/textures/asphalt_diff.jpg', { repeat: true }),
-    loadTexture('/assets/textures/asphalt_nor.jpg', { color: false, repeat: true }),
-    loadTexture('/assets/textures/asphalt_rough.jpg', { color: false, repeat: true }),
-    loadTexture('/assets/textures/sidewalk_diff.jpg', { repeat: true }),
-    loadTexture('/assets/textures/sidewalk_nor.jpg', { color: false, repeat: true }),
-    loadTexture('/assets/textures/sidewalk_rough.jpg', { color: false, repeat: true }),
+    loadTexture('./assets/textures/asphalt_diff.jpg', { repeat: true }),
+    loadTexture('./assets/textures/asphalt_nor.jpg', { color: false, repeat: true }),
+    loadTexture('./assets/textures/asphalt_rough.jpg', { color: false, repeat: true }),
+    loadTexture('./assets/textures/sidewalk_diff.jpg', { repeat: true }),
+    loadTexture('./assets/textures/sidewalk_nor.jpg', { color: false, repeat: true }),
+    loadTexture('./assets/textures/sidewalk_rough.jpg', { color: false, repeat: true }),
   ]);
   return { asphaltDiff, asphaltNor, asphaltRough, sidewalkDiff, sidewalkNor, sidewalkRough };
 }
 
 export async function loadEnvMap(renderer) {
-  const hdr = await loadHDR('/assets/hdri/sunset_jhbcentral_1k.hdr');
+  const hdr = await loadHDR('./assets/hdri/sunset_jhbcentral_1k.hdr');
   const pmrem = new THREE.PMREMGenerator(renderer);
   pmrem.compileEquirectangularShader();
   const env = pmrem.fromEquirectangular(hdr).texture;
@@ -54,9 +54,9 @@ export async function loadEnvMap(renderer) {
 // Loads the three Poly Haven CC0 models used in the streetscape.
 export async function loadCityModels() {
   const [lamp, plant, covered] = await Promise.all([
-    loadGLTF('/assets/models/street_lamp_01/street_lamp_01.gltf'),
-    loadGLTF('/assets/models/potted_plant_02/potted_plant_02.gltf'),
-    loadGLTF('/assets/models/covered_car/covered_car.gltf'),
+    loadGLTF('./assets/models/street_lamp_01/street_lamp_01.gltf'),
+    loadGLTF('./assets/models/potted_plant_02/potted_plant_02.gltf'),
+    loadGLTF('./assets/models/covered_car/covered_car.gltf'),
   ]);
   return { lamp: lamp.scene, plant: plant.scene, covered: covered.scene };
 }
@@ -66,7 +66,7 @@ export async function loadCityModels() {
 export async function loadTrafficModels(names) {
   const out = {};
   const entries = await Promise.all(names.map(async (name) => {
-    const gltf = await gltfLoader.loadAsync(`/assets/models/traffic/${name}.glb`);
+    const gltf = await gltfLoader.loadAsync(`./assets/models/traffic/${name}.glb`);
     return [name, gltf.scene];
   }));
   for (const [name, scene] of entries) out[name] = scene;

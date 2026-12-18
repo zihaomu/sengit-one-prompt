@@ -1,5 +1,5 @@
 // DOM HUD, overlays, minimap, speedometer, config studio and results presentation.
-import { clamp, formatTime, hexToInt } from './utils.js';
+import { htmlText, clamp, formatTime, hexToInt } from './utils.js';
 import { ROAD } from './track.js';
 
 const $ = (id) => document.getElementById(id);
@@ -188,7 +188,7 @@ export class HUD {
     if (!names.length) return;
     const repeated = [];
     for (let i = 0; i < 3; i++) repeated.push(...names);
-    const html = `<b>DISPONSORI OLEH</b> &nbsp; ${repeated.join(' &nbsp;•&nbsp; ')} &nbsp;•&nbsp; ${cfg.game.title || 'SENGIT'} JAKARTA RUSH`;
+    const html = `<b>DISPONSORI OLEH</b> &nbsp; ${repeated.map(htmlText).join(' &nbsp;•&nbsp; ')} &nbsp;•&nbsp; ${htmlText(cfg.game.title || 'SENGIT')} JAKARTA RUSH`;
     this.el.tickerText.innerHTML = html;
     this._tickerText = names.join(' ');
   }
@@ -452,7 +452,7 @@ export class HUD {
     // finish order
     let ohtml = '<thead><tr><th>POS</th><th>PEMBALAP</th><th>WAKTU</th></tr></thead><tbody>';
     for (const o of data.order) {
-      ohtml += `<tr class="${o.isPlayer ? 'me' : ''}"><td>${o.rank}</td><td>${o.name}</td><td>${o.time != null ? formatTime(o.time) : '—'}</td></tr>`;
+      ohtml += `<tr class="${o.isPlayer ? 'me' : ''}"><td>${o.rank}</td><td>${htmlText(o.name)}</td><td>${o.time != null ? formatTime(o.time) : '—'}</td></tr>`;
     }
     ohtml += '</tbody>';
     el.resOrder.innerHTML = ohtml;
@@ -471,6 +471,6 @@ export class HUD {
   }
   showFatal(message) {
     this.el.fatal.classList.remove('hidden');
-    this.el.fatal.innerHTML = `<div class="fatal-inner"><h2>⚠ ERROR</h2><p>${message}</p></div>`;
+    this.el.fatal.innerHTML = `<div class="fatal-inner"><h2>⚠ ERROR</h2><p>${htmlText(message)}</p></div>`;
   }
 }

@@ -1,5 +1,5 @@
 // Runtime configuration: sponsor billboards + player car livery.
-// Loaded from /game-config.json, overridable by the in-game Studio, persisted to localStorage.
+// Loaded from ./game-config.json, overridable by the in-game Studio, persisted to localStorage.
 
 export const DEFAULT_CONFIG = {
   game: { title: 'SENGIT', subtitle: 'JAKARTA RUSH', laps: 2, trafficDensity: 1.0 },
@@ -69,7 +69,7 @@ export function normalizeConfig(cfg) {
 export async function loadConfig() {
   let fromFile = null;
   try {
-    const res = await fetch('/game-config.json', { cache: 'no-store' });
+    const res = await fetch('./game-config.json', { cache: 'no-store' });
     if (res.ok) fromFile = await res.json();
   } catch (e) {
     console.warn('[config] default file unavailable', e);
