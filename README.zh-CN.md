@@ -2,7 +2,7 @@
 
 **[直接试玩](https://zihaomu.github.io/sengit-one-prompt/play/) · [实验主页](https://zihaomu.github.io/sengit-one-prompt/?lang=zh) · [28 秒实录](https://zihaomu.github.io/sengit-one-prompt/media/sengit.mp4) · [原始提示词](experiment/prompt.zh.txt) · [双卡复现指南](experiment/maya/README.md#中文复现说明) · [English](README.md)**
 
-[![雅加达黄昏，开启氮气超车](site/media/nitro.jpg)](https://zihaomu.github.io/sengit-one-prompt/play/)
+[![SENGIT — Jakarta Rush 项目主页，背景是雅加达黄昏街头的赛车](site/media/sengit-preview.png)](https://zihaomu.github.io/sengit-one-prompt/play/)
 
 我给本地运行的 DeepSeek V4.1 Flash 1214 提了一次游戏需求。它通过 DeepSeek Harness 在 Mac 上写代码、搜集开放授权的素材、启动浏览器、测试和修复，最终交付了 **SENGIT — Jakarta Rush**。这是一款印尼语界面的 Three.js 街头赛车游戏。你需要在约 1.98 公里的虚构南雅加达环道上跑两圈，穿过晚高峰车流，和五名对手争夺名次。
 
@@ -65,4 +65,4 @@ Maya 把常用专家留在显存，其余专家按需从主存调入。SSD 上�
 
 ## 许可
 
-本项目原创代码使用 [ISC](LICENSE)。[素材与署名](game/CREDITS.md)包含 Poly Haven、Kenney、OpenGameArt、字体和 Three.js。轮胎声原录音来自 audible-edge (Tom Haigh)，由 qubodup 制作循环，游戏运行时调整音高与滤波，遵循 [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/)。Maya 补丁与推理辅助目录保留 [MIT 授权](experiment/maya/LICENSE)。视频由键盘实测和自动驾驶完赛片段剪成，封面是隐藏 HUD 并调整镜头后的游戏画面。
+本项目原创代码使用 [ISC](LICENSE)。[素材与署名](game/CREDITS.md)包含 Poly Haven、Kenney、OpenGameArt、字体和 Three.js。轮胎声原录音来自 audible-edge (Tom Haigh)，由 qubodup 制作循环，游戏运行时调整音高与滤波，遵循 [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/)。Maya 补丁与推理辅助目录保留 [MIT 授权](experiment/maya/LICENSE)。视频由键盘实测和自动驾驶完赛片段剪成，封面采用项目主页截图，背景是隐藏 HUD 并调整镜头后的游戏画面。

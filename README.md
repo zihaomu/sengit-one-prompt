@@ -4,7 +4,7 @@
 
 [Play now](https://zihaomu.github.io/sengit-one-prompt/play/) · [Interactive run report](https://zihaomu.github.io/sengit-one-prompt/?lang=en) · [中文说明](README.zh-CN.md) · [Original prompt](experiment/prompt.zh.txt) · [Reproduce the inference setup](experiment/maya/)
 
-[![SENGIT, overtaking in Jakarta traffic with nitro engaged](site/media/nitro.jpg)](https://zihaomu.github.io/sengit-one-prompt/play/)
+[![SENGIT — Jakarta Rush project homepage with a dusk street race in South Jakarta](site/media/sengit-preview.png)](https://zihaomu.github.io/sengit-one-prompt/play/)
 
 I asked a locally hosted **DeepSeek V4.1 Flash 1214** to build an original Three.js racer set in Indonesian rush-hour traffic. DeepSeek Harness edited files, sourced openly licensed assets, ran tests and iterated on the implementation. The result is a two-lap race through a fictional South Jakarta circuit, with five rivals, traffic, drift, nitro, car damage and a livery editor.
 
@@ -65,4 +65,4 @@ The main agent decoded **51.64 tokens/s** over 9,163.041 seconds of generation. 
 
 ## Credits and licenses
 
-Original project code is available under [ISC](LICENSE). [Game assets and software notices](game/CREDITS.md) cover Poly Haven and Kenney assets, OpenGameArt audio, Google Fonts and Three.js. “Car Tire Squeal Skid Loop” uses a recording by **audible-edge (Tom Haigh)**, looped by **qubodup** ([source](https://opengameart.org/content/car-tire-squeal-skid-loop), [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/)). The game changes pitch and filtering at runtime. The Maya patch and inference helper directory carry the [MIT license and upstream attribution](experiment/maya/LICENSE). See the linked model cards for weight terms. The video is a silent edit of keyboard and autopilot runs. The cover was rendered in the same game with a different camera position and the HUD hidden.
+Original project code is available under [ISC](LICENSE). [Game assets and software notices](game/CREDITS.md) cover Poly Haven and Kenney assets, OpenGameArt audio, Google Fonts and Three.js. “Car Tire Squeal Skid Loop” uses a recording by **audible-edge (Tom Haigh)**, looped by **qubodup** ([source](https://opengameart.org/content/car-tire-squeal-skid-loop), [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/)). The game changes pitch and filtering at runtime. The Maya patch and inference helper directory carry the [MIT license and upstream attribution](experiment/maya/LICENSE). See the linked model cards for weight terms. The video is a silent edit of keyboard and autopilot runs. The cover is a screenshot of the project homepage. Its background was rendered in the game with a different camera position and the HUD hidden.
