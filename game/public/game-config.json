@@ -1,0 +1,51 @@
+{
+  "game": {
+    "title": "SENGIT",
+    "subtitle": "JAKARTA RUSH",
+    "laps": 2,
+    "trafficDensity": 1.0
+  },
+  "sponsors": [
+    {
+      "name": "NUSANTARA ENERGI",
+      "tagline": "POWER UNTUK JAKARTA",
+      "color": "#ff5a1f",
+      "accent": "#ffd23f",
+      "logo": "NS"
+    },
+    {
+      "name": "KOPI SENOPATI",
+      "tagline": "KOPI MURNI, SEMANGAT PAGI",
+      "color": "#16382a",
+      "accent": "#f3c56b",
+      "logo": "KS"
+    },
+    {
+      "name": "MOTOR JAYA",
+      "tagline": "PARTNER SETIAP JALANAN",
+      "color": "#0c4fd1",
+      "accent": "#f7f2e8",
+      "logo": "MJ"
+    },
+    {
+      "name": "SENGIT EXPRESS",
+      "tagline": "KIRIM CEPAT, BAYAR CETAR",
+      "color": "#107a3c",
+      "accent": "#ffd23f",
+      "logo": "SE"
+    }
+  ],
+  "livery": {
+    "driver": "ARIF",
+    "number": "07",
+    "primary": "#ff5a1f",
+    "secondary": "#f7f2e8",
+    "accent": "#25f4ee",
+    "decal": "SENGIT RACING",
+    "sponsor": "NUSANTARA ENERGI"
+  },
+  "audio": {
+    "music": true,
+    "sfx": true
+  }
+}

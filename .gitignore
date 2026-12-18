@@ -1,0 +1,13 @@
+.DS_Store
+node_modules/
+dist/
+game/tests/screens/
+_site/
+.preview/
+*.log
+.env*
+*.key
+*.safetensors
+*.bin.tmp
+__pycache__/
+.venv/

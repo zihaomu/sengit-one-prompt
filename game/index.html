@@ -1,0 +1,282 @@
+<!doctype html>
+<html lang="id">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+    <meta name="theme-color" content="#070b12" />
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='12' fill='%23070b12'/%3E%3Cpath d='M8 46h48L40 18H24z' fill='%23ff6b1a'/%3E%3Crect x='27' y='30' width='10' height='3' fill='%23070b12'/%3E%3C/svg%3E" />
+    <title>SENGIT — Jakarta Rush</title>
+    <link rel="stylesheet" href="/src/style.css" />
+  </head>
+  <body>
+    <div id="app">
+      <canvas id="game" aria-label="SENGIT 3D street racing"></canvas>
+      <div id="speedfx-wrap"><canvas id="speedfx" width="640" height="360"></canvas></div>
+      <div id="vignette"></div>
+
+      <!-- ───────────────── HUD ───────────────── -->
+      <div id="hud" class="hidden">
+        <div class="hud-top">
+          <div class="hud-cluster hud-left">
+            <div class="hud-chip chip-lap">
+              <span class="chip-label">PUTARAN</span>
+              <span class="chip-value"><span id="lap">1</span><small>/<span id="lapTotal">2</span></small></span>
+              <div class="cp-dots" id="checkpoint-dots"></div>
+            </div>
+            <div class="hud-chip chip-score">
+              <span class="chip-label">SKOR</span>
+              <span class="chip-value" id="score">0</span>
+            </div>
+          </div>
+
+          <div class="rank-badge">
+            <span class="rank-caption">POSISI</span>
+            <span class="rank-main"><span id="rank">6</span><small>/<span id="rankTotal">6</span></small></span>
+            <span class="rank-of" id="rank-driver">ARIF</span>
+          </div>
+
+          <div class="hud-cluster hud-right">
+            <div class="hud-chip chip-time">
+              <span class="chip-label">WAKTU</span>
+              <span class="chip-value" id="timer">00:00.00</span>
+            </div>
+            <div class="hud-chip chip-lap-time">
+              <span class="chip-label">PUTARAN TERAKHIR</span>
+              <span class="chip-value" id="lap-time">--:--.--</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="hud-ticker">
+          <div class="ticker-inner"><span id="ticker-text">DISPONSORI OLEH NUSANTARA ENERGI • KOPI SENOPATI • MOTOR JAYA</span></div>
+        </div>
+
+        <div class="speed-lines-note" id="combo-tag"></div>
+
+        <div class="hud-bl">
+          <div class="hud-panel minimap-panel">
+            <div class="panel-title"><span>PETA JALAN</span><span class="panel-sub">JAKARTA SELATAN</span></div>
+            <canvas id="minimap" width="240" height="160"></canvas>
+          </div>
+          <div class="hud-panel condition-panel">
+            <div class="cond-head">
+              <span class="cond-title">KONDISI MOBIL</span>
+              <span class="cond-label" id="durability-label">PRIMA</span>
+            </div>
+            <div class="dur-track">
+              <div class="dur-fill" id="durability-fill"></div>
+              <div class="dur-segments"></div>
+            </div>
+            <div class="cond-foot">
+              <span id="durability-num">100%</span>
+              <span id="damage-note">BEBAS BENTURAN</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="hud-br">
+          <div class="hud-panel nitro-panel">
+            <div class="nitro-head">
+              <span class="nitro-title">NITRO <small>DUAL-TUBE</small></span>
+              <span class="nitro-state" id="nitro-state">SIAP</span>
+            </div>
+            <div class="tubes">
+              <div class="tube"><div class="tube-fill" id="nitroA"></div><div class="tube-gloss"></div></div>
+              <div class="tube"><div class="tube-fill" id="nitroB"></div><div class="tube-gloss"></div></div>
+            </div>
+            <div class="nitro-foot"><span>TABUNG 1</span><span>TABUNG 2</span></div>
+          </div>
+
+          <div class="hud-panel speedo-panel">
+            <svg class="speedo-svg" viewBox="0 0 220 220" aria-hidden="true">
+              <defs>
+                <linearGradient id="arcGrad" x1="0" y1="1" x2="1" y2="0">
+                  <stop offset="0" stop-color="#ff5a14" />
+                  <stop offset="0.55" stop-color="#ffb23e" />
+                  <stop offset="1" stop-color="#38f2e2" />
+                </linearGradient>
+                <linearGradient id="needleGrad" x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="0" stop-color="#fff3d6" />
+                  <stop offset="1" stop-color="#ff5a14" />
+                </linearGradient>
+                <filter id="glow" x="-50%" y="-50%" width="200%" height="200%">
+                  <feGaussianBlur stdDeviation="3" result="blur" />
+                  <feMerge><feMergeNode in="blur" /><feMergeNode in="SourceGraphic" /></feMerge>
+                </filter>
+              </defs>
+              <path d="M 42.6 166.6 A 88 88 0 1 1 177.4 166.6" fill="none" stroke="#1a2532" stroke-width="13" stroke-linecap="round" />
+              <path class="speedo-progress" id="speedo-progress" d="M 42.6 166.6 A 88 88 0 1 1 177.4 166.6" fill="none" stroke="url(#arcGrad)" stroke-width="5" stroke-linecap="round" stroke-dasharray="430" stroke-dashoffset="430" filter="url(#glow)" />
+              <g id="speedo-ticks"></g>
+              <g id="needle" transform="rotate(-130 110 110)">
+                <line x1="110" y1="118" x2="110" y2="35" stroke="url(#needleGrad)" stroke-width="4.5" stroke-linecap="round" filter="url(#glow)" />
+                <line x1="110" y1="118" x2="110" y2="136" stroke="#ffb23e" stroke-width="4" stroke-linecap="round" />
+                <circle cx="110" cy="118" r="8" fill="#ff6b1a" />
+                <circle cx="110" cy="118" r="3" fill="#070b12" />
+              </g>
+            </svg>
+            <div class="speedo-digital">
+              <span id="speed">0</span>
+              <small>KM/J</small>
+            </div>
+            <div class="speedo-gear">GEAR <span id="gear">N</span></div>
+          </div>
+        </div>
+
+        <div id="messages"></div>
+        <div class="boost-overlay" id="boost-overlay"></div>
+      </div>
+
+      <!-- ───────────────── COUNTDOWN ───────────────── -->
+      <div id="countdown" class="hidden">
+        <div class="countdown-num" id="countdown-num">3</div>
+        <div class="countdown-sub" id="countdown-sub">SIAPKAN MESIN</div>
+      </div>
+
+      <!-- ───────────────── TOUCH CONTROLS (coarse-pointer devices only) ───────────────── -->
+      <div id="touch-controls" class="hidden" aria-label="Kontrol sentuh">
+        <div class="tc-cluster tc-steer">
+          <button class="tc-btn tc-left" data-tc="steerL" aria-label="Setir kiri">◀</button>
+          <button class="tc-btn tc-right" data-tc="steerR" aria-label="Setir kanan">▶</button>
+        </div>
+        <div class="tc-cluster tc-pedals">
+          <button class="tc-btn tc-small tc-brake" data-tc="brake" aria-label="Rem">REM</button>
+          <button class="tc-btn tc-small tc-drift" data-tc="handbrake" aria-label="Rem tangan">DRIFT</button>
+          <button class="tc-btn tc-small tc-nitro" data-tc="nitro" aria-label="Nitro">NITRO</button>
+          <button class="tc-btn tc-gas" data-tc="throttle" aria-label="Gas">GAS</button>
+        </div>
+      </div>
+
+      <!-- ───────────────── MAIN MENU ───────────────── -->
+      <div id="menu" class="overlay menu-overlay">
+        <div class="menu-side">
+          <div class="menu-topline">JAKARTA SELATAN · SENOPATI — KEMANG — SUDIRMAN</div>
+          <div class="logo-lockup">
+            <div class="logo-kicker">JAKARTA RUSH</div>
+            <h1 class="logo">SENGIT</h1>
+            <div class="logo-sub">BALAP JALANAN SAAT JAM PULANG KERJA</div>
+          </div>
+          <p class="menu-blurb">
+            Senja menutup kota. Jalanan penuh warung, bus kota, angkot, dan uap sate.
+            Gas, selipkan mobil di celah lalu lintas, dan jadilah yang pertama melewati <b>FINISH</b>.
+          </p>
+
+          <div class="menu-info" id="menu-info"></div>
+
+          <div class="controls-grid">
+            <div class="ctrl"><kbd>W</kbd><kbd>↑</kbd><span>Gas</span></div>
+            <div class="ctrl"><kbd>S</kbd><kbd>↓</kbd><span>Rem / mundur</span></div>
+            <div class="ctrl"><kbd>A</kbd><kbd>D</kbd><span>Setir</span></div>
+            <div class="ctrl"><kbd>SPASI</kbd><span>Rem tangan — drift</span></div>
+            <div class="ctrl"><kbd>SHIFT</kbd><span>Nitro</span></div>
+            <div class="ctrl"><kbd>R</kbd><span>Mulai ulang</span></div>
+            <div class="ctrl"><kbd>ESC</kbd><span>Jeda</span></div>
+            <div class="ctrl"><kbd>M</kbd><span>Bisukan suara</span></div>
+          </div>
+
+          <div class="menu-actions">
+            <button id="btn-start" class="btn btn-primary"><span>MULAI BALAP</span><i>Tekan Enter</i></button>
+            <button id="btn-config" class="btn btn-ghost">KUSTOMISASI SPONSOR &amp; LIVERY</button>
+            <button id="btn-audio" class="btn btn-mini">SUARA: SIAP</button>
+          </div>
+          <div class="menu-foot">Tips: drift mengisi nitro. Jangan menyeruduk truk — durability 0 bikin mesin sekarat.<br />Aset berlisensi: Poly Haven CC0 · Kenney CC0 · OpenGameArt CC0 / CC-BY 3.0 (ban oleh qubodup) · Font OFL.</div>
+        </div>
+        <div class="menu-scene"></div>
+      </div>
+
+      <!-- ───────────────── CONFIG PANEL ───────────────── -->
+      <div id="config-panel" class="overlay config-overlay hidden">
+        <div class="config-card">
+          <div class="card-head">
+            <span class="card-kicker">STUDIO KUSTOMISASI</span>
+            <h2>SPONSOR, BILLBOARD &amp; LIVERY</h2>
+            <p>Ubah nama sponsor, tagline, warna, dan identitas mobil. Semua billboard dan stiker bodi diperbarui langsung.</p>
+          </div>
+          <div class="config-scroll">
+            <section class="cfg-section">
+              <h3>SPONSOR &amp; BILLBOARD</h3>
+              <div id="sponsor-fields"></div>
+            </section>
+            <section class="cfg-section">
+              <h3>LIVERY MOBIL <span>· “SENGIT R”</span></h3>
+              <div class="livery-grid">
+                <label>Nama pembalap<input id="lv-driver" maxlength="12" /></label>
+                <label>Nomor mobil<input id="lv-number" maxlength="3" /></label>
+                <label>Decal bodi<input id="lv-decal" maxlength="24" /></label>
+                <label>Sponsor utama<select id="lv-sponsor"></select></label>
+                <label class="color-field">Warna utama<input id="lv-primary" type="color" /></label>
+                <label class="color-field">Warna aksen<input id="lv-secondary" type="color" /></label>
+                <label class="color-field">Warna neon<input id="lv-accent" type="color" /></label>
+                <div class="livery-preview" id="livery-preview">
+                  <div class="lp-stripe"></div><div class="lp-number">07</div><div class="lp-name">ARIF</div><div class="lp-decal">SENGIT RACING</div>
+                </div>
+              </div>
+            </section>
+          </div>
+          <div class="config-actions">
+            <button id="cfg-apply" class="btn btn-primary">TERAPKAN</button>
+            <button id="cfg-reset" class="btn btn-ghost">RESET DEFAULT</button>
+            <button id="cfg-back" class="btn btn-mini">KEMBALI</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- ───────────────── RESULTS ───────────────── -->
+      <div id="results" class="overlay results-overlay hidden">
+        <div class="results-card">
+          <div class="results-kicker">SENGIT · JAKARTA RUSH</div>
+          <h2 class="results-title" id="results-title">FINISH!</h2>
+          <div class="results-hero">
+            <div class="pos-block">
+              <span class="pos-cap">POSISI AKHIR</span>
+              <span class="pos-big"><span id="result-rank">1</span><small>/6</small></span>
+              <span class="pos-word" id="result-rank-word">JUARA</span>
+            </div>
+            <div class="time-block">
+              <span class="pos-cap">WAKTU TOTAL</span>
+              <span class="time-big" id="result-time">00:00.00</span>
+              <span class="lap-sub">Putaran tercepat <b id="result-best-lap">00:00.00</b></span>
+            </div>
+            <div class="score-block">
+              <span class="pos-cap">TOTAL SKOR</span>
+              <span class="score-big" id="result-score">0</span>
+              <span class="lap-sub">Top speed <b id="result-top-speed">0</b> km/j</span>
+            </div>
+          </div>
+          <div class="results-body">
+            <table class="breakdown" id="result-breakdown"></table>
+            <table class="finish-order" id="result-order"></table>
+          </div>
+          <div class="results-actions">
+            <button id="btn-race-again" class="btn btn-primary">BALAP LAGI</button>
+            <button id="btn-menu" class="btn btn-ghost">MENU UTAMA</button>
+          </div>
+          <div class="results-foot" id="result-foot">Terima kasih sudah balapan di jalanan Jakarta.</div>
+        </div>
+      </div>
+
+      <!-- ───────────────── PAUSE ───────────────── -->
+      <div id="pause" class="overlay pause-overlay hidden">
+        <div class="pause-card">
+          <div class="pause-kicker">JEDA</div>
+          <h2>MESIN DIHENTIKAN SEMENTARA</h2>
+          <div class="pause-actions">
+            <button id="btn-resume" class="btn btn-primary">LANJUT</button>
+            <button id="btn-pause-restart" class="btn btn-ghost">BALAP LAGI</button>
+            <button id="btn-pause-menu" class="btn btn-mini">MENU UTAMA</button>
+          </div>
+        </div>
+      </div>
+
+      <div id="loading">
+        <div class="loading-card">
+          <div class="loading-logo">SENGIT</div>
+          <div class="loading-text" id="loading-text">MENGHIDUPKAN JAKARTA…</div>
+          <div class="loading-bar"><div class="loading-bar-fill" id="loading-fill"></div></div>
+        </div>
+      </div>
+
+      <div id="fatal" class="hidden"></div>
+    </div>
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>

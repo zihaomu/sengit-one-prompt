@@ -1,0 +1,30 @@
+{
+  "name": "sengit-jakarta-rush",
+  "version": "1.0.0",
+  "description": "SENGIT — original Three.js Indonesian dusk street-racing game",
+  "main": "index.js",
+  "scripts": {
+    "dev": "vite --host 127.0.0.1 --port 5173",
+    "build": "vite build",
+    "preview": "vite preview --host 127.0.0.1 --port 4180 --strictPort",
+    "test": "node tests/smoke.mjs",
+    "playtest": "node tests/playthrough.mjs",
+    "test:ui": "node tests/interaction.mjs",
+    "test:layout": "node tests/domcheck.mjs",
+    "test:mobile": "node tests/mobilecheck.mjs",
+    "test:flow": "node tests/finishflow.mjs",
+    "test:hud": "node tests/hudstats.mjs",
+    "sim": "node tests/physics_sim.mjs"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "type": "module",
+  "dependencies": {
+    "three": "^0.180.0"
+  },
+  "devDependencies": {
+    "puppeteer-core": "^23.11.1",
+    "vite": "^5.4.11"
+  }
+}
