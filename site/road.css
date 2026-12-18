@@ -125,3 +125,14 @@ footer{gap:12px 22px}
 footer strong{width:100%}
 }
 @media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
+
+@media(min-width:721px) and (max-width:1020px) {
+  .photo{background-position:65% center}
+}
+@media(max-width:365px) {
+  .actions{gap:10px}
+  .watch{font-size:12px}
+  .btn{font-size:14px;padding:0 17px}
+  .metrics strong{font-size:29px}
+  .controls div{font-size:11px}
+}

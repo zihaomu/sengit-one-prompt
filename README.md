@@ -31,10 +31,10 @@ For the complete Pages preview, run these commands from the repository root afte
 ```bash
 npm --prefix game run build
 node scripts/site.mjs
-python3 -m http.server 8731 --bind 127.0.0.1 -d _site
+npm --prefix game run preview -- --outDir ../_site
 ```
 
-Open http://127.0.0.1:8731/sengit-one-prompt/. The production workflow publishes only this static artifact.
+Open http://127.0.0.1:4180/sengit-one-prompt/. The production workflow publishes only this static artifact.
 
 ## How the model fit
 

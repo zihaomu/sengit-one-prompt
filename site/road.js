@@ -56,3 +56,8 @@ sample.addEventListener('pointermove', e => {
   show();
 });
 show();
+
+// Start the muted recording on the visitor's click. Native controls remain available.
+document.querySelector('.watch').addEventListener('click', () => {
+  document.querySelector('video').play().catch(() => {});
+});

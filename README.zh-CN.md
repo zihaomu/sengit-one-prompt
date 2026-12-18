@@ -26,6 +26,14 @@ npm run dev
 
 另开终端进入 `game/`，运行 `npm run sim` 检查物理逻辑，运行 `npm test` 检查菜单与操控，运行 `npm run playtest` 让测试车手自动跑完两圈。浏览器测试需要 Chrome，非 macOS 系统请设置 `CHROME_PATH`。截图写入已忽略的 `game/tests/screens/`。
 
+本地预览完整实验主页时，先安装游戏依赖，然后在仓库根目录执行以下命令并打开 http://127.0.0.1:4180/sengit-one-prompt/ 。
+
+```bash
+npm --prefix game run build
+node scripts/site.mjs
+npm --prefix game run preview -- --outDir ../_site
+```
+
 ## 双卡如何放下这套权重
 
 | 项目 | 本次配置和用量 |
