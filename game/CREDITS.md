@@ -29,11 +29,11 @@ Semua aset Kenney berlisensi **CC0 1.0 Universal**. Sumber: <https://kenney.nl>.
 | --- | --- | --- | --- | --- |
 | Racing Car Engine Sound Loops (`loop_0.wav` … `loop_3.wav`) | domasx2 | CC0 1.0 | <https://opengameart.org/content/racing-car-engine-sound-loops> | `public/assets/audio/engine/loop_*.wav` — lapisan mesin sampel |
 | Car Sound Effects Pack [Low Quality] (`car_engine_loop_1.ogg`, `car_engine_loop_2_0.ogg`, `car_acceleration.ogg`, `car_engine_start_up_0.ogg`, `car_horn_0.ogg`, `car_parking_brake_0.ogg`) | GGBotNet | CC0 1.0 | <https://opengameart.org/content/car-sound-effects-pack-low-quality> | `public/assets/audio/engine/` — mesin utama, akselerasi/nitro, starter, klakson, handbrake |
-| Car Tire Squeal Skid Loop (`tires_squal_loop.wav`) | qubodup | **CC-BY 3.0** | <https://opengameart.org/content/car-tire-squeal-skid-loop> | `public/assets/audio/engine/tires_squal_loop.wav` — ban melengking saat drift; diputar berubah pitch/bandpass sesuai slip. **Atribusi wajib:** “Car Tire Squeal Skid Loop” oleh qubodup, CC-BY 3.0, dari OpenGameArt.org; berkas dimodifikasi saat runtime (loop, pitch mengikuti slip). |
+| Car Tire Squeal Skid Loop (`tires_squal_loop.wav`) | audible-edge (Tom Haigh), loop disusun dan diunggah oleh qubodup | **CC-BY 3.0** | <https://opengameart.org/content/car-tire-squeal-skid-loop> | `public/assets/audio/engine/tires_squal_loop.wav` — ban melengking saat drift; diputar berubah pitch/bandpass sesuai slip. **Atribusi wajib:** “Car Tire Squeal Skid Loop” oleh audible-edge (Tom Haigh), loop oleh qubodup, [CC-BY 3.0](https://creativecommons.org/licenses/by/3.0/), dari OpenGameArt.org; berkas dimodifikasi saat runtime (loop, pitch mengikuti slip). |
 
 ## Font Google Fonts — SIL Open Font License 1.1
 
-Di `public/assets/fonts/` (woff2 latin subset, lisensi di `LICENSES.txt`):
+Di `public/assets/fonts/` (woff2 latin subset, lisensi di `OFL-bebasneue.txt` dan `OFL-rajdhani.txt`):
 
 - **Bebas Neue** — © Dharma Type, SIL OFL 1.1.
 - **Rajdhani** — © Indian Type Foundry, SIL OFL 1.1 (weight 500/600/700).
